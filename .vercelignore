@@ -4,7 +4,6 @@
 !.env.example
 .venv
 node_modules
-dist
 data
 test-results
 playwright-report

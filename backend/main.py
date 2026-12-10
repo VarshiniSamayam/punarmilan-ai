@@ -23,7 +23,7 @@ start_limits = OrderedDict()
 start_limit_lock = Lock()
 if os.getenv("VERCEL") and os.getenv("STORAGE_BACKEND") != "supabase":
     raise RuntimeError("Vercel requires STORAGE_BACKEND=supabase.")
-dist = Path("public" if os.getenv("VERCEL") else "dist")
+dist = Path(__file__).resolve().parent.parent / "dist"
 CATEGORIES = ("Bottle","Bag","Electronics","Umbrella","Notebook","ID holder","Calculator","Keys","Wallet","Document","Other")
 SENSITIVE = {"ID holder","Wallet","Document","Electronics"}
 
@@ -434,7 +434,6 @@ def transition(request:Request,identifier:str,operation:str,data:Action):
         raise HTTPException(400,"Pass is invalid, expired or locked.")
     return result
 
-@app.get("/{path:path}")
 def frontend(path:str):
     root=dist.resolve()
     target=(root/path).resolve()
@@ -443,3 +442,7 @@ def frontend(path:str):
     if (root/"index.html").is_file() and not path.startswith("api/"):
         return FileResponse(root/"index.html")
     raise HTTPException(404)
+
+
+if not os.getenv("VERCEL"):
+    app.add_api_route("/{path:path}", frontend, methods=["GET"], include_in_schema=False)
