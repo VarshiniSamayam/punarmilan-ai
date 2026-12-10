@@ -1,5 +1,9 @@
 # 🔎 PUNARMILAN.AI
 
+[**Try Live Demo**](https://punarmilan-ai-six.vercel.app/)
+
+**Verified live on Vercel** · Supabase report and private photo storage, Milo chat with Gemini, and Gemini photo analysis.
+
 ### Lost Doesn't Mean Gone Forever.
 
 **Every Clue Matters. Every Reunion Counts.**
