@@ -16,7 +16,8 @@ def test_milo_uses_server_key_and_reads_structured_reply(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-placeholder")
 
     def post(url, *, headers, timeout, json):
-        assert url.startswith("https://generativelanguage.googleapis.com/")
+        assert url == "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
+        assert json["generationConfig"]["responseJsonSchema"]["required"] == ["reply","fields"]
         assert "test-placeholder" not in url
         assert headers["x-goog-api-key"] == "test-placeholder"
         assert "fictional bottle" in json["contents"][0]["parts"][0]["text"]

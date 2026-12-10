@@ -56,12 +56,12 @@ def network_hint(exc):
         return "The Gemini request timed out. Check network access and retry."
     return "Could not connect to Gemini. Check your internet connection, TLS and proxy settings."
 
-def gemini(instructions,parts):
+def gemini(instructions,parts,*,model=None,generation=None):
     key = os.getenv("GEMINI_API_KEY","").strip()
     if not key:
         logger.warning("GEMINI_API_KEY is missing.")
         return None
-    model = (os.getenv("GEMINI_MODEL") or DEFAULT_MODEL).strip()
+    model = (model or os.getenv("GEMINI_MODEL") or DEFAULT_MODEL).strip()
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*",model):
         logger.warning("Gemini model ID is invalid.")
         return None
@@ -69,7 +69,7 @@ def gemini(instructions,parts):
     try:
         response = httpx.post(url,headers={"x-goog-api-key":key},timeout=httpx.Timeout(30,connect=8),json={
             "systemInstruction":{"parts":[{"text":instructions}]},"contents":[{"parts":parts}],
-            "generationConfig":{"responseMimeType":"application/json"}})
+            "generationConfig":{"responseMimeType":"application/json",**(generation or {})}})
         response.raise_for_status()
         parts = response.json()["candidates"][0]["content"]["parts"]
         payload = "".join(part["text"] for part in parts if "text" in part and not part.get("thought"))
@@ -77,11 +77,11 @@ def gemini(instructions,parts):
         return result if isinstance(result,dict) else None
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
-        logger.warning("Gemini HTTP %s. %s",status,STATUS_HINTS.get(status,"Google returned an unexpected error."))
+        logger.warning("Gemini model %s returned HTTP %s. %s",model,status,STATUS_HINTS.get(status,"Google returned an unexpected error."))
     except httpx.RequestError as exc:
-        logger.warning("%s",network_hint(exc))
+        logger.warning("Gemini model %s: %s",model,network_hint(exc))
     except (ValueError,KeyError,IndexError,TypeError,AttributeError):
-        logger.warning("Gemini returned an invalid structured response.")
+        logger.warning("Gemini model %s returned an invalid structured response.",model)
     return None
 
 class AnalysisUnavailable(Exception):
