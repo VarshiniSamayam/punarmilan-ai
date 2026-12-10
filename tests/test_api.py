@@ -1,0 +1,88 @@
+import io
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+from backend.main import app
+from backend import vision
+
+@pytest.fixture
+def client(tmp_path,monkeypatch):
+    monkeypatch.setenv("SQLITE_PATH",str(tmp_path/"test.db"))
+    monkeypatch.setenv("IMAGE_PATH",str(tmp_path/"images"))
+    monkeypatch.delenv("STORAGE_BACKEND",raising=False)
+    monkeypatch.delenv("IMAGE_BUCKET",raising=False)
+    return TestClient(app)
+
+def report(client,**fields):
+    data={"kind":"lost","category":"Bottle","name":"Blue water bottle","description":"matte blue bottle silver cap","location":"Library","when":"2026-12-10T09:00","distinctive":"silver cap","dna":{"color":"blue","material":"steel"}}
+    return client.post("/api/reports",json=data|fields)
+
+def test_complete_session(client):
+    outsider=TestClient(app)
+    assert outsider.get("/api/state").status_code==401
+    assert client.get("/api/health").json()=={"status":"ok"}
+    client.post("/api/start")
+    created=report(client,private_clue="ultraviolet initials")
+    assert created.status_code==200
+    state=client.get("/api/state").json()
+    assert "ultraviolet initials" not in json.dumps(state)
+    assert "crescent sticker" not in json.dumps(state)
+    match=max(state["matches"],key=lambda m:m["score"])
+    assert match["found"]["name"]=="Blue water bottle"
+    assert state["notifications"]
+    action="/api/matches/"+match["id"]+"/"
+    outsider.post("/api/start")
+    assert outsider.post(action+"claim",json={"value":"anything"}).status_code==404
+    assert client.post(action+"approve",json={"value":"Library"}).status_code==409
+    assert client.post(action+"claim",json={"value":"crescent sticker under base"}).status_code==200
+    assert client.post(action+"claim",json={"value":"duplicate"}).status_code==409
+    client.post("/api/role")
+    review=next(m for m in client.get("/api/state").json()["matches"] if m["id"]==match["id"])
+    assert review["assessment"]=="Clue matched"
+    assert client.post(action+"approve",json={"value":"Library reception"}).status_code==200
+    assert client.post(action+"issue",json={}).status_code==409
+    client.post("/api/role")
+    code=client.post(action+"issue",json={}).json()["code"]
+    assert code not in client.get("/api/state").text
+    assert client.post(action+"redeem",json={"value":code}).status_code==409
+    client.post("/api/role")
+    assert client.post(action+"redeem",json={"value":"wrong"}).status_code==400
+    assert client.post(action+"redeem",json={"value":code}).status_code==200
+    assert client.post(action+"redeem",json={"value":code}).status_code==409
+    state=client.get("/api/state").json()
+    assert any(m["status"]=="recovered" for m in state["matches"])
+    assert any(n["text"].startswith("Item recovered") for n in state["notifications"])
+    notice=state["notifications"][-1]["id"]
+    assert client.post("/api/notifications/"+notice).status_code==200
+
+def test_upload_validation_and_report_ownership(client,monkeypatch):
+    monkeypatch.setattr(vision,"analyze",lambda _: [{"attribute":"color","value":"blue","uncertain":False}])
+    client.post("/api/start")
+    assert report(client,category="bad",private_clue="do not echo").status_code==422
+    assert report(client,when="yesterday").status_code==422
+    assert client.post("/api/image",files={"file":("bad.jpg",b"bad","image/jpeg")}).status_code==400
+    raw=io.BytesIO()
+    Image.new("RGB",(5,5),"blue").save(raw,"PNG")
+    uploaded=client.post("/api/image",files={"file":("blue.png",raw.getvalue(),"image/png")}).json()
+    assert uploaded["source"]=="Gemini"
+    asset=uploaded["id"]
+    assert client.get("/api/image/"+asset).headers["content-type"]=="image/jpeg"
+    client.post("/api/role")
+    assert report(client,kind="found",image=asset).status_code==404
+    assert client.get("/api/image/"+asset).status_code==404
+
+def test_private_invite_and_ghost_access(client):
+    client.post("/api/start?demo=false")
+    assert client.post("/api/role").status_code==403
+    invite=client.post("/api/invite").json()["invite"]
+    other=TestClient(app)
+    assert other.post("/api/join",json={"value":invite}).status_code==200
+    assert TestClient(app).post("/api/join",json={"value":invite}).status_code==404
+    assert report(other,kind="found",ghost=True,description="matte blue bottle silver cap private address",private_clue="secret made up").status_code==200
+    assert report(client).status_code==200
+    match=client.get("/api/state").json()["matches"][0]
+    assert match["found"]["name"]=="Protected bottle"
+    assert "private address" not in str(match)
+    assert "secret made up" not in str(match)
