@@ -86,3 +86,45 @@ def test_private_invite_and_ghost_access(client):
     assert match["found"]["name"]=="Protected bottle"
     assert "private address" not in str(match)
     assert "secret made up" not in str(match)
+
+def test_workspace_login_rotates_and_revokes_session(client):
+    client.post("/api/start?demo=false")
+    assert report(client).status_code==200
+    password="Long Password 2026!"
+    assert client.post("/api/account",json={"password":"tiny"}).status_code==422
+    login_id=client.post("/api/account",json={"password":password}).json()["loginId"]
+    assert client.get("/api/state").json()["loginId"]==login_id
+    assert client.post("/api/account",json={"password":password}).status_code==409
+    old_token=client.cookies.get("pm_session")
+    assert client.post("/api/logout").status_code==200
+    assert client.get("/api/state").status_code==401
+    replay=TestClient(app)
+    replay.cookies.set("pm_session",old_token)
+    assert replay.get("/api/state").status_code==401
+    clean=TestClient(app)
+    invalid=clean.post("/api/login",json={"login_id":login_id,"password":password.lower()})
+    assert invalid.status_code==401
+    assert clean.post("/api/login",json={"login_id":login_id,"password":password}).status_code==200
+    assert clean.cookies.get("pm_session")!=old_token
+    assert clean.get("/api/state").json()["reports"][0]["name"]=="Blue water bottle"
+    assert clean.post("/api/logout").status_code==200
+    assert clean.post("/api/logout").status_code==200
+
+def test_invited_member_identity_survives_login(client):
+    client.post("/api/start?demo=false")
+    assert report(client,kind="found").status_code==200
+    invite=client.post("/api/invite").json()["invite"]
+    member=TestClient(app)
+    assert member.post("/api/join",json={"value":invite}).status_code==200
+    password="Member Password 2026!"
+    login_id=member.post("/api/account",json={"password":password}).json()["loginId"]
+    assert report(member).status_code==200
+    match=member.get("/api/state").json()["matches"][0]
+    member.post("/api/logout")
+    assert member.post("/api/login",json={"login_id":login_id,"password":password}).status_code==200
+    restored=member.get("/api/state").json()
+    assert len(restored["reports"])==1
+    assert restored["reports"][0]["kind"]=="lost"
+    assert restored["matches"][0]["id"]==match["id"]
+    assert restored["matches"][0]["lost"]["mine"]
+    assert not restored["matches"][0]["found"]["mine"]

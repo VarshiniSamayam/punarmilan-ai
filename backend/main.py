@@ -21,7 +21,9 @@ if os.getenv("K_SERVICE") and (os.getenv("STORAGE_BACKEND") != "firestore" or no
     raise RuntimeError("Cloud Run requires Firestore and IMAGE_BUCKET")
 start_limits = OrderedDict()
 start_limit_lock = Lock()
-dist = Path("dist")
+if os.getenv("VERCEL") and os.getenv("STORAGE_BACKEND") != "supabase":
+    raise RuntimeError("Vercel requires STORAGE_BACKEND=supabase.")
+dist = Path("public" if os.getenv("VERCEL") else "dist")
 CATEGORIES = ("Bottle","Bag","Electronics","Umbrella","Notebook","ID holder","Calculator","Keys","Wallet","Document","Other")
 SENSITIVE = {"ID holder","Wallet","Document","Electronics"}
 
@@ -32,7 +34,7 @@ async def headers(request, call_next):
         from urllib.parse import urlparse
         if urlparse(origin).netloc != request.headers.get("host") and origin != os.getenv("APP_ORIGIN"):
             return Response(status_code=403)
-    limit = 5_100_000 if request.url.path == "/api/image" else 40_000
+    limit = 4_300_000 if request.url.path == "/api/image" else 40_000
     length = request.headers.get("content-length")
     if length and (not length.isdecimal() or int(length) > limit):
         return Response(status_code=413)
@@ -92,6 +94,12 @@ class Report(BaseModel):
 class Action(BaseModel):
     value: str = Field(default="",max_length=200)
 
+class Password(BaseModel):
+    password: str = Field(min_length=12,max_length=128)
+
+class Login(Password):
+    login_id: str = Field(pattern=r"^[a-f0-9]{16}\.(owner|[a-f0-9]{16})$")
+
 class Milo(BaseModel):
     message: str = Field(min_length=1,max_length=2500)
     fields: dict[str,str] = Field(default_factory=dict,max_length=8)
@@ -124,31 +132,81 @@ def throttle(state,user,operation,max_attempts):
         raise HTTPException(429,"Please wait a minute before trying again.")
     state["rate"][key] = items+[now]
 
-def cookie(response,key,token):
-    response.set_cookie("pm_session",key+"."+token,httponly=True,samesite="strict",secure=bool(os.getenv("K_SERVICE")),max_age=60*60*24*7)
+def cookie_options(request):
+    return {"httponly":True,"samesite":"strict","secure":bool(os.getenv("K_SERVICE") or os.getenv("VERCEL") or request.url.scheme=="https")}
+
+def cookie(request,response,key,token):
+    response.set_cookie("pm_session",key+"."+token,max_age=60*60*24*7,**cookie_options(request))
+
+def revoke_current(request):
+    # Sessions are scoped to a single workspace. Revoke the previous token before switching identities.
+    try:
+        with session(request) as (state,user,key):
+            state["tokens"].pop(token_hash(request.cookies["pm_session"].split(".",1)[1]),None)
+    except HTTPException as exc:
+        if exc.status_code!=401:
+            raise
+
+@app.post("/api/account")
+def register_password(request:Request,data:Password):
+    with session(request) as (state,user,key):
+        if state["demo"]:
+            raise HTTPException(403,"Create or join a private workspace to set up sign-in.")
+        accounts=state.setdefault("accounts",{})
+        if user in accounts:
+            raise HTTPException(409,"Workspace sign-in is already set up.")
+        accounts[user]=guardian.seal_password(data.password)
+    return {"loginId":key+"."+user}
+
+@app.post("/api/login")
+def login(request:Request,response:Response,data:Login):
+    key,user=data.login_id.split(".")
+    limit_public(request,"login",15)
+    with workspace(key) as state:
+        account=state.get("accounts",{}).get(user)
+        if account:
+            throttle(state,user,"login",6)
+    if not guardian.verify_password(data.password,account):
+        raise HTTPException(401,"Workspace login ID or password is incorrect.")
+    revoke_current(request)
+    token=secrets.token_urlsafe(32)
+    with workspace(key) as state:
+        state["tokens"][token_hash(token)]=user
+    cookie(request,response,key,token)
+    return {"ok":True}
+
+@app.post("/api/logout")
+def logout(request:Request,response:Response):
+    revoke_current(request)
+    response.delete_cookie("pm_session",**cookie_options(request))
+    return {"ok":True}
 
 @app.get("/api/health")
 def health():
     return {"status":"ok"}
 
-@app.post("/api/start")
-def start(request:Request,response:Response,demo:bool=True):
-    ip=request.client.host if request.client else "unknown"
+def limit_public(request,operation,limit):
+    ip=(operation,request.client.host if request.client else "unknown")
     with start_limit_lock:
         now=time.monotonic()
         recent=[attempt for attempt in start_limits.get(ip,[]) if attempt>now-60]
-        if len(recent)>=16:
-            raise HTTPException(429,"Please wait before opening another workspace.")
+        if len(recent)>=limit:
+            raise HTTPException(429,"Please wait a minute before trying again.")
         start_limits[ip]=recent+[now]
         start_limits.move_to_end(ip)
         if len(start_limits)>2048:
             start_limits.popitem(last=False)
+
+@app.post("/api/start")
+def start(request:Request,response:Response,demo:bool=True):
+    limit_public(request,"start",16)
+    revoke_current(request)
     key,token = flow.uid(),secrets.token_urlsafe(32)
     with workspace(key) as state:
         state.update(tokens={token_hash(token):"owner"},demo=demo,reports=[],matches=[],events=[],notifications=[],images={},rate={},invites={})
         if demo:
             flow.seed(state)
-    cookie(response,key,token)
+    cookie(request,response,key,token)
     return {"demo":demo}
 
 @app.post("/api/role")
@@ -169,7 +227,7 @@ def invite(request:Request):
         return {"invite":key+"."+secret}
 
 @app.post("/api/join")
-def join(data:Action,response:Response):
+def join(request:Request,data:Action,response:Response):
     key,_,secret=data.value.partition(".")
     if not re.fullmatch("[a-f0-9]{16}",key):
         raise HTTPException(404,"Invalid invitation.")
@@ -178,7 +236,8 @@ def join(data:Action,response:Response):
             raise HTTPException(404,"Invalid or expired invitation.")
         token=secrets.token_urlsafe(32)
         state["tokens"][token_hash(token)]=flow.uid()
-    cookie(response,key,token)
+    revoke_current(request)
+    cookie(request,response,key,token)
     return {"ok":True}
 
 def exposed(report,user):
@@ -212,12 +271,15 @@ def snapshot(request:Request):
             matches.append(safe)
         reports=[exposed(r,user) for r in state["reports"] if r["owner"]==user]
         ids={r["id"] for r in reports}
-        return {"demo":state["demo"],"user":user,"reports":reports,"matches":matches,"events":[e for e in state["events"] if e["report"] in ids],"notifications":[n for n in state["notifications"] if n["user"]==user],"ai":bool(os.getenv("GEMINI_API_KEY"))}
+        return {"demo":state["demo"],"user":user,"loginId":key+"."+user if user in state.get("accounts",{}) else None,"reports":reports,"matches":matches,"events":[e for e in state["events"] if e["report"] in ids],"notifications":[n for n in state["notifications"] if n["user"]==user],"ai":bool(os.getenv("GEMINI_API_KEY","").strip())}
 
 def image_key(key,identifier):
     return f"{key}/{identifier}.jpg"
 
 def image_storage(name, data=None):
+    if os.getenv("STORAGE_BACKEND") == "supabase":
+        from .supabase_store import image as supabase_image
+        return supabase_image(name,data)
     bucket_name = os.getenv("IMAGE_BUCKET")
     if bucket_name:
         from google.cloud import storage
@@ -237,7 +299,7 @@ def upload(request:Request,file:UploadFile, analyze:bool=True):
     with session(request) as (state,user,key):
         throttle(state,user,"image",8)
     try:
-        image = vision.sanitize(file.file.read(5_000_001))
+        image = vision.sanitize(file.file.read(4_194_305))
     except ValueError as exc:
         raise HTTPException(400,str(exc)) from None
     observations=vision.analyze(image) if analyze else None

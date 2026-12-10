@@ -6,6 +6,11 @@ from pathlib import Path
 
 @contextmanager
 def workspace(key):
+    if os.getenv("STORAGE_BACKEND") == "supabase":
+        from .supabase_store import workspace as supabase_workspace
+        with supabase_workspace(key) as state:
+            yield state
+        return
     if os.getenv("STORAGE_BACKEND") == "firestore":
         from google.cloud import firestore
         client = firestore.Client()
@@ -33,5 +38,8 @@ def workspace(key):
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT state FROM workspaces WHERE id=?", (key,)).fetchone()
         state = json.loads(row[0]) if row else {}
+        before = json.dumps(state)
         yield state
-        conn.execute("INSERT OR REPLACE INTO workspaces VALUES (?,?)", (key, json.dumps(state)))
+        after = json.dumps(state)
+        if before != after:
+            conn.execute("INSERT OR REPLACE INTO workspaces VALUES (?,?)", (key, after))

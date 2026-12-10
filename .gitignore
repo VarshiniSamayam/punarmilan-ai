@@ -12,3 +12,6 @@ playwright-report/
 *.pem
 *.key
 credentials*.json
+
+.vercel/
+/public/

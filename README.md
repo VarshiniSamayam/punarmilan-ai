@@ -19,7 +19,7 @@ npm run build
 python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000
 ```
 
-Open [the local app](http://127.0.0.1:8000). SQLite and sanitized JPEGs persist under the ignored data directory. Use **Try campus demo** for fictional data and role switching. For actual reports, use **Private workspace** and send a one-use invitation to another participant. Keep the browser session cookie to retain access. There is no email login or account recovery.
+Open [the local app](http://127.0.0.1:8000). SQLite and sanitized JPEGs persist under the ignored data directory. Use **Try campus demo** for fictional data and role switching. For actual reports, use **Private workspace** and send a one-use invitation to another participant. Use **Set up sign-in** on the dashboard, choose a password, and save the workspace login ID. Each invited member sets up their own sign-in. **Sign out** revokes the browser session. Use **Sign in** to return to the same cases, even from another browser. There is no email login or password reset.
 
 For hot reload, start the API and run `npm run dev` in a second terminal. Vite proxies API requests to port 8000.
 
@@ -41,7 +41,7 @@ The app reads environment variables from the process. The [example settings](.en
 | Setting | Purpose |
 | --- | --- |
 | GEMINI_API_KEY | Optional server-side Gemini API key. Without it, image analysis is unavailable and Milo uses guided prompts. |
-| GEMINI_MODEL | Gemini model ID. Defaults to gemini-2.5-flash. |
+| GEMINI_MODEL | Gemini model ID. Defaults to gemini-3.8-flash. |
 | STORAGE_BACKEND | sqlite for local development or firestore for Cloud Run. |
 | SQLITE_PATH | Local SQLite file. Defaults to data/cases.db. |
 | IMAGE_PATH | Local image directory. Defaults to data/images. |
@@ -51,7 +51,13 @@ The app reads environment variables from the process. The [example settings](.en
 
 Gemini handles image observations, report keywords and Milo conversations. Match scores combine available signals and exclude incompatible categories and clearly conflicting times. Location uses campus labels, memory stops and optional approximate map coordinates. Protected categories suppress details and images in counterpart views. The finder sees a submitted claim during review and decides whether to approve it. Stored private clues and passes use salted scrypt hashes.
 
-To verify a live Gemini key, start the app with the key exported. Upload a fictional, non-sensitive item photo and check for reviewed observations labelled Gemini. Ask Milo a multi-turn question and check for the Gemini label. Try the same flow without the key and confirm the manual fallback. API tests mock Vision and run without cloud credentials.
+Create a key in [Google AI Studio](https://aistudio.google.com/api-keys). On Windows, start the app with Gemini enabled using the masked prompt:
+
+```powershell
+.\scripts\start-gemini.ps1
+```
+
+The script checks Milo and Gemini image analysis with fictional inputs, then serves the app at http://127.0.0.1:8011. The app still starts if the checks fail and falls back to guided prompts and manual photo clues when Gemini is unavailable. Pass `-CheckOnly` to verify the key without starting the server. If the check fails, use its specific DNS, timeout or HTTP status message. If the model is unavailable to your project, use `-Model MODEL_ID` with an available text-and-image Gemini model from AI Studio. The key stays in the process environment and is cleared when the script exits if entered at the prompt. For free-tier testing, use fictional photos and reports because Google may use free-tier requests to improve its products. See [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing). Upload a fictional, non-sensitive item photo and check for reviewed observations labelled Gemini. Ask Milo a multi-turn question and check for the Gemini label. Try the same flow without the key and confirm the manual fallback. API tests mock Vision and run without cloud credentials.
 
 ## Deploy one Cloud Run service
 
@@ -94,3 +100,22 @@ Demo [Cloud Run URL]
 Code [public GitHub clone URL]
 
 #PromptWars #LostAndFound #Gemini #GoogleCloud
+
+## Public demo on Vercel with Supabase
+
+Use a personal Vercel project and a Supabase project for the public demo.
+
+1. In the Supabase SQL Editor, run [setup.sql](supabase/setup.sql). It creates a workspace table with RLS and a private JPEG bucket. The FastAPI backend continues to manage workspace login, authorization and handover.
+2. Import the repository in Vercel using the FastAPI framework preset. The repository includes the frontend build command. Set the following **server-side** environment variables in the Vercel dashboard.
+
+| Variable | Value |
+| --- | --- |
+| STORAGE_BACKEND | supabase |
+| SUPABASE_URL | The HTTPS project URL from Supabase |
+| SUPABASE_SECRET_KEY | A backend secret key from Supabase |
+| SUPABASE_IMAGE_BUCKET | punarmilan-images |
+| GEMINI_API_KEY | The Google AI Studio key, optional for fallback mode |
+
+3. Deploy, open the public URL, and choose **Try campus demo**. Confirm that Milo chat, photo upload, and the complete claim-to-reunion flow work. Test a new workspace from another browser and confirm that photos are limited to authorized participants.
+
+The Vercel link is for the public demo. The competition instructions list a Cloud Run URL as a separate submission requirement.
