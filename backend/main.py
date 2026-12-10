@@ -26,6 +26,7 @@ if os.getenv("VERCEL") and os.getenv("STORAGE_BACKEND") != "supabase":
 dist = Path(__file__).resolve().parent.parent / "dist"
 CATEGORIES = ("Bottle","Bag","Electronics","Umbrella","Notebook","ID holder","Calculator","Keys","Wallet","Document","Other")
 SENSITIVE = {"ID holder","Wallet","Document","Electronics"}
+SESSION_SECONDS = 7*24*60*60
 
 @app.middleware("http")
 async def headers(request, call_next):
@@ -71,6 +72,7 @@ class Report(BaseModel):
     distinctive: str = Field(default="",max_length=200)
     private_clue: str = Field(default="",max_length=160)
     handover: str = Field(default="",max_length=150)
+    semantic: str = Field(default="",max_length=200)
     dna: dict[str,str] = Field(default_factory=dict,max_length=10)
     memory: list[Memory] = Field(default_factory=list,max_length=10)
     image: str | None = Field(default=None,pattern=r"^[a-f0-9]{16}$")
@@ -90,6 +92,11 @@ class Report(BaseModel):
             return ""
         date = datetime.fromisoformat(value)
         return (date.astimezone(timezone.utc).replace(tzinfo=None) if date.tzinfo else date).isoformat()
+
+class DescriptionAnalysis(BaseModel):
+    category: str
+    ghost: bool = False
+    description: str = Field(min_length=3,max_length=800)
 
 class Action(BaseModel):
     value: str = Field(default="",max_length=200)
@@ -113,16 +120,34 @@ async def invalid(request,exc):
 def token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
+def session_cookie(request):
+    return "pm_demo" if request.query_params.get("mode")=="demo" else "pm_session"
+
+def session_record(user):
+    return {"user":user,"expires":int(time.time())+SESSION_SECONDS}
+
 @contextmanager
 def session(request):
-    key,sep,token = request.cookies.get("pm_session","").partition(".")
-    if not sep or not re.fullmatch("[a-f0-9]{16}",key) or len(token)>100:
+    key,sep,token = request.cookies.get(session_cookie(request),"").partition(".")
+    if not sep or not re.fullmatch("[a-f0-9]{16}",key) or not token or len(token)>100:
         raise HTTPException(401,"Open a workspace first.")
+    expired=False
     with workspace(key) as state:
-        user = state.get("tokens",{}).get(token_hash(token))
-        if not user:
+        tokens=state.get("tokens",{})
+        hashed=token_hash(token)
+        record=tokens.get(hashed)
+        if not record or (session_cookie(request)=="pm_demo" and not state.get("demo")):
             raise HTTPException(401,"Session expired.")
-        yield state,user,key
+        if isinstance(record,str):
+            # Existing cookies did not store their issue time. Migrate them on first use.
+            record=tokens[hashed]=session_record(record)
+        expired=record["expires"]<=time.time()
+        if expired:
+            tokens.pop(hashed,None)
+        else:
+            yield state,record["user"],key
+    if expired:
+        raise HTTPException(401,"Session expired. Sign in again.")
 
 def throttle(state,user,operation,max_attempts):
     now = time.time()
@@ -136,13 +161,13 @@ def cookie_options(request):
     return {"httponly":True,"samesite":"strict","secure":bool(os.getenv("K_SERVICE") or os.getenv("VERCEL") or request.url.scheme=="https")}
 
 def cookie(request,response,key,token):
-    response.set_cookie("pm_session",key+"."+token,max_age=60*60*24*7,**cookie_options(request))
+    response.set_cookie(session_cookie(request),key+"."+token,max_age=SESSION_SECONDS,**cookie_options(request))
 
 def revoke_current(request):
     # Sessions are scoped to a single workspace. Revoke the previous token before switching identities.
     try:
         with session(request) as (state,user,key):
-            state["tokens"].pop(token_hash(request.cookies["pm_session"].split(".",1)[1]),None)
+            state["tokens"].pop(token_hash(request.cookies[session_cookie(request)].split(".",1)[1]),None)
     except HTTPException as exc:
         if exc.status_code!=401:
             raise
@@ -160,6 +185,8 @@ def register_password(request:Request,data:Password):
 
 @app.post("/api/login")
 def login(request:Request,response:Response,data:Login):
+    if session_cookie(request)=="pm_demo":
+        raise HTTPException(400,"Return to your private workspace to sign in.")
     key,user=data.login_id.split(".")
     limit_public(request,"login",15)
     with workspace(key) as state:
@@ -171,14 +198,14 @@ def login(request:Request,response:Response,data:Login):
     revoke_current(request)
     token=secrets.token_urlsafe(32)
     with workspace(key) as state:
-        state["tokens"][token_hash(token)]=user
+        state["tokens"][token_hash(token)]=session_record(user)
     cookie(request,response,key,token)
     return {"ok":True}
 
 @app.post("/api/logout")
 def logout(request:Request,response:Response):
     revoke_current(request)
-    response.delete_cookie("pm_session",**cookie_options(request))
+    response.delete_cookie(session_cookie(request),**cookie_options(request))
     return {"ok":True}
 
 @app.get("/api/health")
@@ -200,10 +227,18 @@ def limit_public(request,operation,limit):
 @app.post("/api/start")
 def start(request:Request,response:Response,demo:bool=True):
     limit_public(request,"start",16)
+    if session_cookie(request)=="pm_demo":
+        demo=True
+        try:
+            with session(request) as (state,user,key):
+                return {"demo":True}
+        except HTTPException as exc:
+            if exc.status_code!=401:
+                raise
     revoke_current(request)
     key,token = flow.uid(),secrets.token_urlsafe(32)
     with workspace(key) as state:
-        state.update(tokens={token_hash(token):"owner"},demo=demo,reports=[],matches=[],events=[],notifications=[],images={},rate={},invites={})
+        state.update(tokens={token_hash(token):session_record("owner")},demo=demo,reports=[],matches=[],events=[],notifications=[],images={},rate={},invites={})
         if demo:
             flow.seed(state)
     cookie(request,response,key,token)
@@ -214,8 +249,8 @@ def role(request:Request,response:Response):
     with session(request) as (state,user,key):
         if not state["demo"]:
             raise HTTPException(403,"Role switching is available in the demo.")
-        token = request.cookies["pm_session"].split(".")[1]
-        state["tokens"][token_hash(token)] = "finder" if user=="owner" else "owner"
+        token = request.cookies[session_cookie(request)].split(".")[1]
+        state["tokens"][token_hash(token)]["user"] = "finder" if user=="owner" else "owner"
     return {"ok":True}
 
 @app.post("/api/invite")
@@ -228,6 +263,8 @@ def invite(request:Request):
 
 @app.post("/api/join")
 def join(request:Request,data:Action,response:Response):
+    if session_cookie(request)=="pm_demo":
+        raise HTTPException(400,"Join invitations from the private workspace.")
     key,_,secret=data.value.partition(".")
     if not re.fullmatch("[a-f0-9]{16}",key):
         raise HTTPException(404,"Invalid invitation.")
@@ -235,7 +272,7 @@ def join(request:Request,data:Action,response:Response):
         if state.get("invites",{}).pop(token_hash(secret),0)<time.time():
             raise HTTPException(404,"Invalid or expired invitation.")
         token=secrets.token_urlsafe(32)
-        state["tokens"][token_hash(token)]=flow.uid()
+        state["tokens"][token_hash(token)]=session_record(flow.uid())
     revoke_current(request)
     cookie(request,response,key,token)
     return {"ok":True}
@@ -295,7 +332,9 @@ def image_storage(name, data=None):
     path.write_bytes(data)
 
 @app.post("/api/image")
-def upload(request:Request,file:UploadFile, analyze:bool=True):
+def upload(request:Request,file:UploadFile, analyze:bool=False, category:str="", ghost:bool=False):
+    if analyze and (ghost or category in SENSITIVE or category not in CATEGORIES):
+        raise HTTPException(400,"Gemini photo analysis requires a shareable item category and Ghost Mode off.")
     with session(request) as (state,user,key):
         throttle(state,user,"image",8)
     try:
@@ -310,7 +349,7 @@ def upload(request:Request,file:UploadFile, analyze:bool=True):
         if len(state["images"])>=70:
             raise HTTPException(409,"This workspace has reached its image limit.")
         image_storage(image_key(key,identifier),image)
-        state["images"][identifier]={"owner":user,"observations":observations}
+        state["images"][identifier]={"owner":user,"observations":observations,"analysis_requested":analyze}
     return {"id":identifier,"observations":observations,"source":"Gemini" if observations is not None else "Manual"}
 
 @app.get("/api/image/{identifier}")
@@ -334,7 +373,7 @@ def report(request:Request,data:Report):
             value=re.sub(re.escape(private_text), "[private]", value, flags=re.IGNORECASE)
         return guardian.redact(value)
     protected=data.ghost or data.category in SENSITIVE
-    semantic="" if protected else detective.keywords(public_text(data.description))
+    semantic="" if protected else public_text(data.semantic)
     with session(request) as (state,user,key):
         if len(state["reports"])>=60:
             raise HTTPException(409,"This workspace has reached its case limit.")
@@ -342,7 +381,9 @@ def report(request:Request,data:Report):
         image=state["images"].get(data.image)
         if data.image and (not image or image["owner"]!=user):
             raise HTTPException(404,"Image unavailable.")
-        fields["ghost"]=data.ghost or data.category in SENSITIVE
+        if protected and image and (image.get("analysis_requested") or image.get("observations") is not None):
+            raise HTTPException(400,"Upload this photo without AI for Ghost Mode.")
+        fields["ghost"]=protected
         for name in ("name","description","location","distinctive","handover"):
             fields[name]=public_text(fields[name]).strip()
         if len(fields["name"])<2 or len(fields["description"])<3:
@@ -355,6 +396,14 @@ def report(request:Request,data:Report):
         fields.update(semantic=semantic,id=flow.uid(),owner=user,status="open",private=guardian.seal(data.private_clue) if data.private_clue.strip() else None,vision="Gemini" if observations is not None and not fields["ghost"] else "Manual",demo=state["demo"])
         flow.investigate(state,fields)
         return {"id":fields["id"]}
+
+@app.post("/api/description-analysis")
+def analyze_description(request:Request,data:DescriptionAnalysis):
+    if data.ghost or data.category in SENSITIVE or data.category not in CATEGORIES:
+        raise HTTPException(400,"Gemini description analysis requires Ghost Mode off.")
+    with session(request) as (state,user,key):
+        throttle(state,user,"description",8)
+    return {"keywords":detective.keywords(guardian.redact(data.description))[:200]}
 
 @app.post("/api/milo")
 def milo(request:Request,data:Milo):

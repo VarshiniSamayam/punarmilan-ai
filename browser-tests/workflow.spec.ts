@@ -46,6 +46,12 @@ test('private workspaces support invitations, reports and event navigation',asyn
  await page.getByRole('button',{name:'File report'}).click()
  await expect(page.getByRole('heading',{name:'Investigation timeline'})).toBeVisible()
  await page.getByRole('button',{name:'Dashboard',exact:true}).click()
+ await page.getByRole('link',{name:/PUNARMILAN.AI/}).first().click()
+ await page.getByRole('button',{name:'Try campus demo'}).first().click()
+ await expect(page.getByText('Fictional campus demo',{exact:false})).toBeVisible()
+ await expect(page.getByRole('button',{name:/Amber travel mug/})).toHaveCount(0)
+ await page.getByRole('button',{name:'Return to private workspace'}).click()
+ await expect(page.getByRole('button',{name:/Amber travel mug.*found/})).toBeVisible()
  await page.getByRole('button',{name:'Create workspace invite'}).click()
  const invitation=await page.locator('main code').innerText()
  const other=await browser.newPage()
@@ -104,4 +110,25 @@ test('private workspaces support invitations, reports and event navigation',asyn
  await page.getByRole('button',{name:'Confirm reunion'}).click()
  await expect(page.getByRole('heading',{name:'Reunited at last. Every clue made a difference.'})).toBeVisible()
  await other.close()
+})
+
+
+test('selecting a Ghost Mode photo does not upload it',async ({page})=>{
+ await page.goto('/')
+ await page.getByRole('button',{name:'Report Lost Item'}).click()
+ await page.getByLabel('Category').selectOption('Wallet')
+ await expect(page.getByRole('checkbox',{name:/Ghost Mode/})).toBeChecked()
+ const uploads:string[]=[]
+ page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/api/image')uploads.push(request.url())})
+ await page.getByLabel('Optional item photo').setInputFiles({
+  name:'fictional.png',mimeType:'image/png',
+  buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGNkYPjPwMDAxAAGAAsfAQMU4wsAAAAAAElFTkSuQmCC','base64')
+ })
+ await expect(page.getByText('fictional.png')).toBeVisible()
+ expect(uploads).toHaveLength(0)
+ await expect(page.getByRole('button',{name:'Send photo to Gemini'})).toHaveCount(0)
+ await page.getByRole('button',{name:'Upload without AI'}).click()
+ await expect(page.getByAltText('Uploaded item')).toBeVisible()
+ expect(uploads).toHaveLength(1)
+ expect(new URL(uploads[0]).searchParams.get('analyze')).toBe('false')
 })

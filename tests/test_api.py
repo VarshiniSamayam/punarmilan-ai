@@ -65,7 +65,7 @@ def test_upload_validation_and_report_ownership(client,monkeypatch):
     assert client.post("/api/image",files={"file":("bad.jpg",b"bad","image/jpeg")}).status_code==400
     raw=io.BytesIO()
     Image.new("RGB",(5,5),"blue").save(raw,"PNG")
-    uploaded=client.post("/api/image",files={"file":("blue.png",raw.getvalue(),"image/png")}).json()
+    uploaded=client.post("/api/image?analyze=true&category=Bottle",files={"file":("blue.png",raw.getvalue(),"image/png")}).json()
     assert uploaded["source"]=="Gemini"
     asset=uploaded["id"]
     assert client.get("/api/image/"+asset).headers["content-type"]=="image/jpeg"
@@ -128,3 +128,71 @@ def test_invited_member_identity_survives_login(client):
     assert restored["matches"][0]["id"]==match["id"]
     assert restored["matches"][0]["lost"]["mine"]
     assert not restored["matches"][0]["found"]["mine"]
+
+def test_photo_analysis_requires_explicit_opt_in_and_rejects_protected_uploads(client,monkeypatch):
+    calls=[]
+    def analyze(image):
+        calls.append(image)
+        return [{"attribute":"color","value":"blue","uncertain":False}]
+    monkeypatch.setattr(vision,"analyze",analyze)
+    client.post("/api/start?demo=false")
+    raw=io.BytesIO()
+    Image.new("RGB",(5,5),"blue").save(raw,"PNG")
+    files={"file":("blue.png",raw.getvalue(),"image/png")}
+    plain=client.post("/api/image",files=files)
+    assert plain.json()["source"]=="Manual"
+    for params in ("category=Wallet","category=Bottle&ghost=true","category=unknown"):
+        assert client.post("/api/image?analyze=true&"+params,files=files).status_code==400
+    assert not calls
+    approved=client.post("/api/image?analyze=true&category=Bottle",files=files)
+    assert approved.json()["source"]=="Gemini"
+    assert len(calls)==1
+    assert report(client,image=approved.json()["id"],ghost=True).status_code==400
+    assert report(client,image=plain.json()["id"],ghost=True).status_code==200
+
+
+def test_report_save_never_waits_for_gemini(client,monkeypatch):
+    from backend import detective
+    calls=[]
+    def keywords(description):
+        calls.append(description)
+        return "blue bottle"
+    monkeypatch.setattr(detective,"keywords",keywords)
+    client.post("/api/start?demo=false")
+    assert report(client).status_code==200
+    assert not calls
+    body={"category":"Bottle","description":"blue bottle"}
+    assert client.post("/api/description-analysis",json=body|{"ghost":True}).status_code==400
+    assert not calls
+    assert client.post("/api/description-analysis",json=body).json()["keywords"]=="blue bottle"
+    assert calls==["blue bottle"]
+
+
+def test_expired_cookie_is_rejected_even_if_manually_retained(client,monkeypatch):
+    from backend import main
+    from backend.store import workspace
+    client.post("/api/start?demo=false")
+    cookie=client.cookies.get("pm_session")
+    key,token=cookie.split(".")
+    with workspace(key) as state:
+        state["tokens"][main.token_hash(token)]["expires"]=int(main.time.time())-1
+    assert client.cookies.get("pm_session")==cookie
+    assert client.get("/api/state").status_code==401
+    with workspace(key) as state:
+        assert main.token_hash(token) not in state["tokens"]
+
+
+def test_demo_has_its_own_cookie_and_keeps_private_workspace(client):
+    client.post("/api/start?demo=false")
+    private=report(client).json()["id"]
+    original=client.cookies.get("pm_session")
+    assert client.post("/api/start?mode=demo").status_code==200
+    assert client.cookies.get("pm_session")==original
+    demo=client.get("/api/state?mode=demo").json()
+    assert demo["demo"] and not demo["reports"]
+    assert client.post("/api/role?mode=demo").status_code==200
+    assert client.get("/api/state?mode=demo").json()["user"]=="finder"
+    assert client.get("/api/state").json()["reports"][0]["id"]==private
+    assert client.post("/api/logout?mode=demo").status_code==200
+    assert client.get("/api/state?mode=demo").status_code==401
+    assert client.get("/api/state").status_code==200
