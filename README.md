@@ -1,60 +1,215 @@
-# PUNARMILAN.AI
+# 🔎 PUNARMILAN.AI
 
-**Lost Doesn't Mean Gone Forever.**
+### Lost Doesn't Mean Gone Forever.
 
-Built for **PromptWars × NIAT_KKH** · The Lost & Found Detective
+**Every Clue Matters. Every Reunion Counts.**
 
-Meet **Milo**, a lost-and-found detective that compares photos, descriptions, time, and location to find possible matches. A finder reviews the ownership claim, then a one-time code confirms the handover.
+An AI-powered Lost & Found Detective platform designed to transform traditional lost-and-found systems into intelligent, proactive, secure item recovery experiences.
 
-![PUNARMILAN.AI homepage with Milo and buttons for reporting lost or found items](docs/preview.png)
+Developed for **PromptWars × NIAT_KKH — The Lost & Found Detective Challenge.**
 
-## How it works
+---
 
-**Report → Match → Verify → Reunite**
+## 🌍 Problem Statement
 
-| Step | What you do |
-| --- | --- |
-| Report | File a lost or found item. A photo and exact timestamp are optional. |
-| Match | Check **Match Radar**. The evidence board shows what matches, what conflicts, and what is missing. |
-| Verify | Submit a private clue. The **Finder** reviews the claim and chooses whether to approve the handover. |
-| Reunite | Meet at the agreed public spot. The finder redeems the owner's one-time **Reunion Pass**. |
+Traditional lost-and-found systems depend heavily on manual searches, incomplete descriptions, and unreliable communication. Even when a missing item is found, identifying its rightful owner and arranging a secure handover can be challenging.
 
-**What makes it different** — Milo helps fill in the report, Visual DNA describes visible photo clues, and a memory timeline helps narrow down the last known location. Private workspaces keep cases accessible after signing out and back in. Ghost Mode shields sensitive item details. In-app notifications track the case through recovery.
+PUNARMILAN.AI addresses these challenges through intelligent matching, multimodal AI analysis, ownership verification, and an agentic recovery workflow.
 
-## Try the campus demo
+## 💡 Our Solution
 
-1. Click **Try campus demo → Start sample report → Use demo bottle details**.
-2. File the report, then open the **library bottle match** and submit the clue shown in the guide.
-3. Switch to **Finder** to approve the handover. Switch to **Owner** to generate the pass, then switch back to **Finder** to redeem it.
+PUNARMILAN.AI is designed to act as a personal AI detective that investigates lost belongings, identifies potential matches, collects relevant clues, protects sensitive information, and facilitates secure reunions.
 
-<details>
-<summary><strong>Run locally</strong></summary>
+Instead of making users search through countless listings, the platform brings relevant potential matches directly to them.
 
-Requires Python 3.10+ and Node.js 22+.
+## ✨ Key Features
 
-```powershell
-npm ci
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-test.txt
-npm run build
-.\.venv\Scripts\python.exe -m uvicorn backend.main:app --port 8000
-```
+| Feature | Description |
+|---|---|
+| Visual DNA | Extracts distinctive visual attributes from item images. |
+| Milo AI Detective | Assists users in collecting clues and reporting missing belongings. |
+| Smart Match Radar | Identifies potential matches using images, descriptions, locations, and timestamps. |
+| Interactive Evidence Board | Explains similarities, differences, and supporting evidence between items. |
+| Secret Clue Vault | Protects private ownership details and supports verification. |
+| Memory Reconstruction | Helps users reconstruct possible locations and timelines. |
+| Ghost Mode | Protects sensitive information associated with personal belongings. |
+| Proactive Notifications | Alerts users about potential matches and investigation updates. |
+| Reunion Pass | Facilitates secure handovers using one-time recovery codes. |
+| Investigation Timeline | Tracks the recovery journey from initial report to reunion. |
 
-Open [localhost:8000](http://127.0.0.1:8000). Local reports use SQLite. For live Gemini on Windows, run [start-gemini.ps1](scripts/start-gemini.ps1) from PowerShell and enter your key at the masked prompt. Without Gemini, guided prompts and manual visual clues are available.
+## ⚙️ How It Works
 
-</details>
+### Step 1: Report
 
-<details>
-<summary><strong>Deploy and test</strong></summary>
+Users submit lost or found item reports containing available images, descriptions, locations, timestamps, and distinctive characteristics.
 
-| Target | Setup |
-| --- | --- |
-| Vercel + Supabase | Run [setup.sql](supabase/setup.sql) in Supabase. Import this repo in Vercel. Set `STORAGE_BACKEND=supabase`, `SUPABASE_URL`, and `SUPABASE_SECRET_KEY` in Vercel's server environment. |
-| Cloud Run | Use the [Dockerfile](Dockerfile). Set `STORAGE_BACKEND=firestore` and `IMAGE_BUCKET`, then grant the service account access to Firestore and the private bucket. |
-| Gemini | Configure `GEMINI_API_KEY` on the server. See [.env.example](.env.example) for the available settings. |
+### Step 2: Investigate
 
-Run backend tests with `python -m pytest -q`. Run the Chrome workflow tests with `npm run build`, then `npx playwright install chromium` and `npm test`.
+The AI detective analyzes available information, extracts visual clues, and identifies missing details.
 
-The local report-to-reunion flow is verified. Live Gemini and cloud deployments still need a credentials-backed check.
+### Step 3: Match
 
-</details>
+The intelligent matching engine compares relevant lost and found reports using multiple evidence signals.
+
+### Step 4: Explain
+
+Potential matches are presented with similarity estimates, supporting evidence, conflicting clues, and recommended next steps.
+
+### Step 5: Verify
+
+Claimants answer private ownership verification questions. Sensitive answers remain protected, and final approval is handled by an authorized human reviewer.
+
+### Step 6: Reunite
+
+An approved claimant receives a secure, one-time Reunion Pass for item handover.
+
+### Step 7: Close the Case
+
+After successful recovery, the investigation is marked as completed.
+
+## 🔄 Application Workflow
+
+Report Lost or Found Item
+↓
+AI Clue Extraction
+↓
+Intelligent Matching
+↓
+Evidence-Based Recommendations
+↓
+Ownership Verification
+↓
+Human Approval
+↓
+Secure Handover
+↓
+Successful Reunion
+
+## 🤖 Multi-Agent Architecture
+
+PUNARMILAN.AI follows a specialized agent architecture designed to separate investigation responsibilities.
+
+| Agent | Responsibility |
+|---|---|
+| Vision Agent | Image analysis and visual clue extraction. |
+| Detective Agent | Conversational investigation and clue collection. |
+| Match Agent | Similarity calculation and candidate ranking. |
+| Verification Agent | Ownership verification assistance. |
+| Guardian Agent | Privacy protection and suspicious claim detection. |
+| Reunion Agent | Notifications and secure item recovery. |
+| Coordinator Agent | Investigation workflow orchestration. |
+
+## 🧠 Intelligent Matching
+
+The matching system considers multiple evidence signals:
+
+- Visual characteristics.
+- Item descriptions.
+- Category compatibility.
+- Geographic proximity.
+- Timestamp compatibility.
+- Distinctive identifying features.
+
+Similarity scores represent evidence-based estimates rather than guaranteed proof of ownership.
+
+## 🎨 User Experience
+
+PUNARMILAN.AI is designed around a modern, accessible, and emotionally engaging interface.
+
+- Premium ivory and lavender visual identity.
+- Responsive desktop and mobile layouts.
+- Interactive investigation dashboards.
+- Friendly AI detective assistant.
+- Visual evidence comparison.
+- Clear investigation progress indicators.
+- Accessible forms and navigation.
+
+## 🛠️ Technology Stack
+
+| Technology | Purpose |
+|---|---|
+| React | Frontend development. |
+| TypeScript | Type-safe application development. |
+| Vite | Frontend build tooling. |
+| Python | Backend and AI orchestration. |
+| FastAPI | Backend API development. |
+| Google Gemini | Multimodal AI and contextual reasoning. |
+| Google Cloud Firestore | Persistent cloud data storage. |
+| Google Cloud Storage | Image storage. |
+| Google Cloud Run | Application deployment. |
+| Docker | Application containerization. |
+| Pytest | Automated backend testing. |
+| OpenAI Codex | AI-assisted software development. |
+| GitHub | Source code management. |
+
+## 🔐 Security and Privacy
+
+The platform is designed around privacy-first item recovery.
+
+- Server-side secret management.
+- Protected ownership verification clues.
+- Input and image upload validation.
+- Authorization and resource ownership checks.
+- Secure recovery code generation.
+- Expiring, single-use handover codes.
+- Human approval before final recovery.
+- Protection of sensitive personal information.
+
+AI recommendations assist users but do not replace human judgment or establish definitive proof of ownership.
+
+## 🧪 Testing Strategy
+
+The project prioritizes testing across critical workflows:
+
+- Item report creation.
+- Input validation.
+- Image processing.
+- Matching accuracy.
+- Ownership verification.
+- Private clue protection.
+- Notification generation.
+- Recovery code validation.
+- Complete item recovery workflow.
+
+## ☁️ Google Cloud Integration
+
+PUNARMILAN.AI is designed to leverage Google technologies for multimodal intelligence, cloud storage, persistent data management, and scalable application deployment.
+
+External integrations require appropriate credentials and configuration. Development or demonstration fallbacks must be clearly distinguished from live cloud services.
+
+## 🏆 Competition Alignment
+
+Developed for PromptWars × NIAT_KKH, the project focuses on all seven evaluation parameters:
+
+| Parameter | Project Focus |
+|---|---|
+| Code Quality | Modular and maintainable architecture. |
+| Security | Privacy-first recovery and protected verification. |
+| Efficiency | Optimized matching and lightweight dependencies. |
+| Testing | Automated validation of critical workflows. |
+| Accessibility | Inclusive and responsive user experience. |
+| Alignment | Complete AI-assisted lost-and-found recovery. |
+| Google Services | Meaningful integration of Google AI and cloud technologies. |
+
+## 🚀 Future Enhancements
+
+- Campus-wide lost-and-found networks.
+- Real-time email and SMS notifications.
+- Advanced multilingual voice assistance.
+- QR-enabled recovery stations.
+- Integration with institutional security departments.
+- Cross-campus intelligent item matching.
+
+## ❤️ Our Vision
+
+Losing something valuable should not mean losing hope.
+
+PUNARMILAN.AI aims to make item recovery smarter, safer, faster, and more human through responsible artificial intelligence.
+
+**Don't just search. Let intelligence investigate.**
+
+---
+
+### Built for PromptWars × NIAT_KKH
+
+**PUNARMILAN.AI — Every Clue Matters. Every Reunion Counts.**
