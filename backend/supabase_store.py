@@ -1,3 +1,5 @@
+import json
+import logging
 import os
 import re
 from contextlib import contextmanager
@@ -5,6 +7,8 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 from fastapi import HTTPException
+
+logger = logging.getLogger(__name__)
 
 def settings():
     origin = os.getenv("SUPABASE_URL","").rstrip("/")
@@ -26,10 +30,19 @@ def request(method,path,**options):
         response = httpx.request(method,origin + path,headers=headers,timeout=12,**options)
         response.raise_for_status()
         return response
-    except httpx.HTTPError as exc:
-        if isinstance(exc,httpx.HTTPStatusError) and exc.response.status_code == 409:
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        logger.warning("Supabase %s returned HTTP %s.",method,status)
+        if status == 409:
             raise HTTPException(409,"The workspace changed. Refresh and try again.") from None
+        if status in (401,403):
+            raise HTTPException(503,"Supabase rejected the server credentials. Check the project URL and secret key in the hosting settings.") from None
+        if status == 404:
+            raise HTTPException(503,"Supabase could not find the workspace table or image bucket. Check the project URL and run the setup SQL.") from None
         raise HTTPException(503,"Supabase storage is unavailable. Try again shortly.") from None
+    except httpx.RequestError:
+        logger.warning("Supabase %s failed to connect.",method)
+        raise HTTPException(503,"The server could not connect to Supabase. Check the project URL and network.") from None
 
 @contextmanager
 def workspace(key):
@@ -38,7 +51,6 @@ def workspace(key):
     rows = request("GET",endpoint,params={**query,"select":"state,revision"}).json()
     row = rows[0] if rows else None
     state = row["state"] if row else {}
-    import json
     before = json.dumps(state,sort_keys=True)
     yield state
     if json.dumps(state,sort_keys=True) == before:
